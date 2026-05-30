@@ -3,67 +3,82 @@
 import { useEffect, useState } from "react";
 import Navbar from "@/components/Navbar";
 import Hero from "@/components/Hero";
-import MoodSelector from "@/components/MoodSelector";
+import MoodSelector, { NO_MOOD } from "@/components/MoodSelector";
 import SearchFilter from "@/components/SearchFilter";
 import MovieCard from "@/components/MovieCard";
 import { moods } from "@/data/moods";
-import { fetchMovies } from "@/lib/omdb";
-import { recommendMoviesByAI } from "@/lib/mlRecommender"; // 👈 Import Engine Machine Learning baru kita
+import { fetchMovies } from "@/lib/movies";
+import { recommendMoviesByAI } from "@/lib/mlRecommender";
 
 export default function Home() {
-  const [selectedMood, setSelectedMood] = useState(moods[2]);
-  const [movies, setMovies] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [isApiLimit, setIsApiLimit] = useState(false); // 👈 State pendeteksi limit API Key
+  // null = "By Title" mode (no mood)
+  const [selectedMood, setSelectedMood] = useState<any>(moods[2]);
+  const [movies, setMovies]     = useState<any[]>([]);
+  const [loading, setLoading]   = useState(false);
+  const [search, setSearch]     = useState("");
+  const [rating, setRating]     = useState(7);
 
-  const [search, setSearch] = useState("");
-  const [rating, setRating] = useState(7);
+  const isMoodSelected = !!selectedMood?.nama;
 
-  const handleFetch = async (query?: string) => {
+  /**
+   * Determine fetch mode based on current state:
+   *
+   * mood selected  + no title  → "mood"
+   * mood selected  + has title → "mood+title"
+   * no mood        + has title → "title"
+   * no mood        + no title  → "mood" fallback with empty moodQuery (returns popular)
+   */
+  const runFetch = async (titleOverride?: string) => {
+    const titleQuery = titleOverride !== undefined ? titleOverride : search;
+    const moodQuery  = selectedMood?.query ?? "";
+    const hasMood    = !!moodQuery;
+    const hasTitle   = titleQuery.trim().length > 0;
+
+    let mode: "mood" | "title" | "mood+title";
+    if (hasMood && hasTitle)       mode = "mood+title";
+    else if (!hasMood && hasTitle) mode = "title";
+    else                           mode = "mood";
+
+    // AI ranking context text
+    const aiContext =
+      hasMood && hasTitle
+        ? `${selectedMood!.nama} ${titleQuery}`
+        : hasMood
+        ? selectedMood!.nama
+        : titleQuery || "popular movies";
+
     try {
       setLoading(true);
-      setIsApiLimit(false); // Reset status limit setiap kali user mencari ulang
-
-      // 1. Tarik kumpulan data film dari OMDb (atau mengaktifkan data cadangan otomatis jika limit)
-      const rawMovies = await fetchMovies(
-        query || selectedMood.query,
-        rating
-      );
-
-      // 2. Kirim data film ke mesin Machine Learning untuk diurutkan berdasarkan kedekatan makna psikologis mood
-      const currentMoodText = query || selectedMood.nama;
-      const aiRankedMovies = await recommendMoviesByAI(currentMoodText, rawMovies);
-
-      // 3. Simpan ke dalam state komponen
-      setMovies(aiRankedMovies);
-
-      // 4. Sinkronisasi data ke halaman Analytics agar tidak memicu error NaN lagi
-      localStorage.setItem("loaded_movies", JSON.stringify(aiRankedMovies));
-
-    } catch (error: any) {
-      console.error("Fetch Error:", error);
-      // Jika terdeteksi error pesan limit dari backend
-      if (error.message === "LIMIT_API") {
-        setIsApiLimit(true);
-      }
+      const rawMovies = await fetchMovies({ mode, moodQuery, titleQuery, rating });
+      const aiRanked  = await recommendMoviesByAI(aiContext, rawMovies);
+      setMovies(aiRanked);
+      localStorage.setItem("loaded_movies", JSON.stringify(aiRanked));
+    } catch (err) {
+      console.error("Fetch Error:", err);
     } finally {
       setLoading(false);
     }
   };
 
+  // Re-fetch whenever mood changes; clear search box on mood switch
   useEffect(() => {
-    handleFetch();
+    setSearch("");
+    runFetch("");
   }, [selectedMood]);
 
-  // Penyaringan tahap akhir berdasarkan slider rating pilihan pengguna
+  // Rating slider re-filters client-side (no re-fetch needed)
   const filteredMovies = movies.filter(
-    (movie) => Number(movie.imdbRating || 0) >= rating
+    (m) => Number(m.imdbRating || 0) >= rating
   );
+
+  // Section heading text
+  const headingLabel = isMoodSelected
+    ? <>Recommendations for Mood: <span className="text-pink-400 ml-2">{selectedMood.nama}</span></>
+    : <>Search Results{search ? <span className="text-pink-400 ml-2">"{search}"</span> : <span className="text-gray-400 ml-2 text-2xl">— type a title above</span>}</>;
 
   return (
     <main className="min-h-screen pt-24 bg-gradient-to-b from-[#0b1026] to-[#480D82] text-white">
       <Navbar />
-
       <Hero />
 
       <MoodSelector
@@ -77,54 +92,30 @@ export default function Home() {
         setSearch={setSearch}
         rating={rating}
         setRating={setRating}
-        onSearch={() => handleFetch(search)}
+        isMoodSelected={isMoodSelected}
+        onSearch={() => runFetch(search)}
       />
-
-      {/* 🚨 KOTAK ANNOUNCE: Muncul otomatis di atas daftar film jika kuota API harian jebol */}
-      {isApiLimit && (
-        <div className="max-w-7xl mx-auto px-6 mb-8">
-          <div className="bg-amber-500/20 border border-amber-500 text-amber-300 px-6 py-4 rounded-xl flex flex-col md:flex-row items-center justify-between gap-4 shadow-lg backdrop-blur-sm animate-pulse">
-            <div>
-              <h4 className="text-lg font-bold">⚠️ Waduh, Kuota API OMDb Habis!</h4>
-              <p className="text-sm text-gray-300">
-                Sistem mendeteksi bahwa batas pencarian harian pada API Key kamu sudah penuh. Tenang, sistem otomatis beralih menggunakan data film populer cadangan lokal agar dashboard tetap ramai!
-              </p>
-            </div>
-            <button 
-              onClick={() => window.location.reload()} 
-              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-neutral-900 font-semibold text-sm rounded-lg transition-colors whitespace-nowrap"
-            >
-              Coba Refresh
-            </button>
-          </div>
-        </div>
-      )}
 
       <section className="max-w-7xl mx-auto px-6 py-12">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
-          <h3 className="text-3xl font-bold">
-            Recommendations for Mood:
-            <span className="text-pink-400 ml-2">
-              {selectedMood.nama}
-            </span>
-          </h3>
-
-          <p className="text-gray-300">
-            {filteredMovies.length} movies found
-          </p>
+          <h3 className="text-3xl font-bold">{headingLabel}</h3>
+          <p className="text-gray-300">{filteredMovies.length} movies found</p>
         </div>
 
         {loading ? (
           <div className="text-center py-20 text-2xl font-bold">
             Loading Content with AI...
           </div>
+        ) : filteredMovies.length === 0 ? (
+          <div className="text-center py-20 text-gray-400 text-lg">
+            {!isMoodSelected && !search
+              ? "Select a mood or type a title to start discovering movies 🎬"
+              : "No movies found. Try a different keyword or lower the minimum rating."}
+          </div>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-8">
             {filteredMovies.map((movie) => (
-              <MovieCard
-                key={movie.imdbID}
-                movie={movie}
-              />
+              <MovieCard key={movie.imdbID} movie={movie} />
             ))}
           </div>
         )}
