@@ -21,7 +21,7 @@ const GENRE_MAP: Record<number, string> = {
   37: "Western",
 };
 
-// Normalize a TMDB movie object to the shape the app expects
+// Normalize movie data
 export function normalizeTmdbMovie(movie: any) {
   const genreNames = (movie.Genre_IDs || [])
     .map((id: number) => GENRE_MAP[id] || "")
@@ -52,95 +52,149 @@ export function normalizeTmdbMovie(movie: any) {
 
 let _cachedMovies: any[] | null = null;
 
+// Load local database
 async function loadDatabase(): Promise<any[]> {
   if (_cachedMovies) return _cachedMovies;
+
   const res = await fetch("/data/semua_film_gabungan.json");
-  if (!res.ok) throw new Error("Failed to load movie database");
+
+  if (!res.ok) {
+    throw new Error("Failed to load movie database");
+  }
+
   const raw: any[] = await res.json();
+
   _cachedMovies = raw.map(normalizeTmdbMovie);
+
   return _cachedMovies;
 }
 
-// Genres each mood maps to
+// Mood → Genre mapping
 export const MOOD_GENRE_MAP: Record<string, string[]> = {
-  comedy:    ["Comedy", "Romance"],
-  drama:     ["Drama", "Romance"],
-  action:    ["Action", "Thriller", "Crime"],
-  family:    ["Family", "Comedy", "Animation"],
+  comedy: ["Comedy", "Romance"],
+  drama: ["Drama", "Romance"],
+  action: ["Action", "Thriller", "Crime"],
+  family: ["Family", "Comedy", "Animation"],
   adventure: ["Adventure", "Action", "Fantasy", "Science Fiction"],
 };
 
 export type SearchMode =
-  | "mood"          // filter by mood genre only
-  | "title"         // filter by title/keyword only (no mood)
-  | "mood+title";   // filter by mood genre AND title keyword
+  | "mood"
+  | "title"
+  | "mood+title";
 
 export interface FetchOptions {
   mode: SearchMode;
-  moodQuery?: string;   // mood.query key e.g. "comedy"
-  titleQuery?: string;  // free-text from search input
+  moodQuery?: string;
+  titleQuery?: string;
   rating: number;
+
 }
 
-/**
- * Central fetch function supporting three search modes:
- *
- * "mood"       → genre filter from mood only
- * "title"      → title/keyword free-text only
- * "mood+title" → genre filter AND title/keyword filter combined
- */
-export const fetchMovies = async (opts: FetchOptions): Promise<any[]> => {
+// Main fetch function
+export const fetchMovies = async (
+  opts: FetchOptions
+): Promise<any[]> => {
+
   const allMovies = await loadDatabase();
 
-  const { mode, moodQuery = "", titleQuery = "", rating } = opts;
+  const {
+    mode,
+    moodQuery = "",
+    titleQuery = "",
+    rating,
+  } = opts;
+
   const titleLower = titleQuery.toLowerCase().trim();
-  const moodKey    = moodQuery.toLowerCase().trim();
-  const moodGenres = MOOD_GENRE_MAP[moodKey] ?? [];
+  const moodKey = moodQuery.toLowerCase().trim();
+
+  const moodGenres =
+    MOOD_GENRE_MAP[moodKey] ?? [];
 
   let filtered = allMovies;
 
+  // MODE: MOOD
   if (mode === "mood") {
-    // Only genre-based filter
+
     if (moodGenres.length > 0) {
+
       filtered = filtered.filter((m) => {
-        const genres = (m.Genre || "").toLowerCase();
-        return moodGenres.some((g) => genres.includes(g.toLowerCase()));
+        const genres =
+          (m.Genre || "").toLowerCase();
+
+        return moodGenres.some((g) =>
+          genres.includes(g.toLowerCase())
+        );
       });
     }
-  } else if (mode === "title") {
-    // Only title / keyword search
+  }
+
+  // MODE: TITLE
+  else if (mode === "title") {
+
     if (titleLower) {
+
       filtered = filtered.filter(
         (m) =>
-          (m.Title || "").toLowerCase().includes(titleLower) ||
-          (m.Plot  || "").toLowerCase().includes(titleLower)
+          (m.Title || "")
+            .toLowerCase()
+            .includes(titleLower) ||
+
+          (m.Plot || "")
+            .toLowerCase()
+            .includes(titleLower)
       );
     }
-  } else if (mode === "mood+title") {
-    // Genre filter first, then title filter within those results
+  }
+
+  // MODE: MOOD + TITLE
+  else if (mode === "mood+title") {
+
     if (moodGenres.length > 0) {
+
       filtered = filtered.filter((m) => {
-        const genres = (m.Genre || "").toLowerCase();
-        return moodGenres.some((g) => genres.includes(g.toLowerCase()));
+        const genres =
+          (m.Genre || "").toLowerCase();
+
+        return moodGenres.some((g) =>
+          genres.includes(g.toLowerCase())
+        );
       });
     }
+
     if (titleLower) {
+
       filtered = filtered.filter(
         (m) =>
-          (m.Title || "").toLowerCase().includes(titleLower) ||
-          (m.Plot  || "").toLowerCase().includes(titleLower)
+          (m.Title || "")
+            .toLowerCase()
+            .includes(titleLower) ||
+
+          (m.Plot || "")
+            .toLowerCase()
+            .includes(titleLower)
       );
     }
   }
 
   // Rating filter
   if (rating > 0) {
+
     filtered = filtered.filter(
-      (m) => parseFloat(m.imdbRating || "0") >= rating
+      (m) =>
+        parseFloat(m.imdbRating || "0") >= rating
     );
   }
 
-  return filtered
-    .sort((a, b) => (b.Popularitas_Skor || 0) - (a.Popularitas_Skor || 0))
+  // Top movies before AI ranking
+  const topMovies = filtered
+    .sort(
+      (a, b) =>
+        (b.Popularitas_Skor || 0) -
+        (a.Popularitas_Skor || 0)
+    )
     .slice(0, 50);
+
+  return topMovies;
 };
+

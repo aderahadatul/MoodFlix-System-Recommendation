@@ -17,7 +17,7 @@ export default function Home() {
   const [loading, setLoading]   = useState(false);
   const [search, setSearch]     = useState("");
   const [rating, setRating]     = useState(7);
-
+  
   const isMoodSelected = !!selectedMood?.nama;
 
   /**
@@ -47,17 +47,42 @@ export default function Home() {
         ? selectedMood!.nama
         : titleQuery || "popular movies";
 
-    try {
-      setLoading(true);
-      const rawMovies = await fetchMovies({ mode, moodQuery, titleQuery, rating });
-      const aiRanked  = await recommendMoviesByAI(aiContext, rawMovies);
-      setMovies(aiRanked);
-      localStorage.setItem("loaded_movies", JSON.stringify(aiRanked));
-    } catch (err) {
-      console.error("Fetch Error:", err);
-    } finally {
-      setLoading(false);
-    }
+   try {
+  setLoading(true);
+
+  const rawMovies =
+    await fetchMovies({
+      mode,
+      moodQuery,
+      titleQuery,
+      rating
+    });
+
+  const aiRanked =
+    await recommendMoviesByAI(
+      aiContext,
+      rawMovies
+    );
+
+  setMovies(aiRanked);
+
+  localStorage.setItem(
+    "loaded_movies",
+    JSON.stringify(aiRanked)
+  );
+
+} catch (err) {
+
+  console.error(
+    "Fetch Error:",
+    err
+  );
+
+} finally {
+
+  setLoading(false);
+
+}
   };
 
   // Re-fetch whenever mood changes; clear search box on mood switch
@@ -65,7 +90,7 @@ export default function Home() {
     setSearch("");
     runFetch("");
   }, [selectedMood]);
-
+  
   // Rating slider re-filters client-side (no re-fetch needed)
   const filteredMovies = movies.filter(
     (m) => Number(m.imdbRating || 0) >= rating

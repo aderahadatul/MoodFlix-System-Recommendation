@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Navbar from "@/components/Navbar";
+import MovieCard from "@/components/MovieCard";
 import { moods } from "@/data/moods";
 import { fetchMovies } from "@/lib/movies";
 import Image from "next/image";
@@ -23,6 +24,9 @@ export default function AnalyticsPage() {
   const [totalFilms, setTotalFilms] = useState(0);
   const [avgRating, setAvgRating] = useState(0);
 
+  // Modal state
+
+
   useEffect(() => {
     // Mood click stats from localStorage
     const stored = localStorage.getItem("moodStats");
@@ -34,10 +38,16 @@ export default function AnalyticsPage() {
     // Load all movies from local JSON database
     const fetchAll = async () => {
       setLoading(true);
+
       try {
         // Fetch movies for each mood (no rating filter — pass 0)
         const results = await Promise.all(
-          moods.map((m) => fetchMovies(m.query, 0))
+          moods.map((m) => 
+            fetchMovies({
+              mode: "mood",
+              moodQuery:m.query, 
+              rating: 0,})
+            )
         );
 
         setMoodMovieCount(
@@ -140,36 +150,17 @@ export default function AnalyticsPage() {
               <p className="text-gray-400 text-sm mb-6">
                 The best films in all mood categories
               </p>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-                {topMovies.map((movie, i) => (
-                  <div
-                    key={movie.imdbID}
-                    className="flex flex-col items-center text-center gap-2"
-                  >
-                    <div className="relative w-full aspect-[2/3] rounded-xl overflow-hidden">
-                      <img
-                        src={movie.Poster}
-                        alt={movie.Title}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = "none";
-                        }}
-                      />
-                      <span className="absolute top-2 left-2 bg-yellow-400 text-black text-xs font-bold px-2 py-0.5 rounded-full">
-                        #{i + 1}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium line-clamp-2 leading-snug">
-                      {movie.Title}
-                    </p>
-                    <p className="text-yellow-400 text-sm font-bold">
-                      ⭐ {movie.imdbRating}
-                    </p>
-                  </div>
-                ))}
-              </div>
+              
+              
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
+              {topMovies.map((movie) => (
+                <MovieCard
+                  key={movie.imdbID}
+                  movie={movie}
+                />
+              ))}
             </div>
-
+            </div>
             {/* Stat Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
               {[
@@ -188,6 +179,7 @@ export default function AnalyticsPage() {
                 </div>
               ))}
             </div>
+
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
               {/* Mood Popularity */}
